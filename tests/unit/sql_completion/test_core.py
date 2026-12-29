@@ -1,5 +1,6 @@
 """Tests for core SQL completion utilities."""
 
+import pytest
 
 from sqlit.domains.query.completion import (
     RESERVED_WORDS,
@@ -8,6 +9,7 @@ from sqlit.domains.query.completion import (
     TableRef,
     build_alias_map,
     extract_cte_names,
+    extract_delete_table_refs,
     extract_table_refs,
     find_context_keyword,
     find_current_clause,
@@ -122,6 +124,41 @@ class TestExtractTableRefs:
         assert refs[0].name == "users"
         assert refs[0].alias == "u"
         assert refs[0].schema == "dbo"
+
+    @pytest.mark.parametrize(
+        "sql",
+        [
+            "SELECT * FROM app.dbo.users u",
+            "SELECT * FROM [app].[dbo].[users] AS u",
+            'SELECT * FROM "app"."dbo"."users" u',
+            "UPDATE app.dbo.users u SET x = 1",
+        ],
+    )
+    def test_database_qualified_table(self, sql):
+        """Extract database.schema.table reference."""
+        assert extract_table_refs(sql) == [TableRef(name="users", alias="u", schema="dbo", database="app")]
+
+    def test_database_qualified_delete(self):
+        assert extract_delete_table_refs("DELETE FROM app.dbo.users") == [
+            TableRef(name="users", schema="dbo", database="app")
+        ]
+
+    def test_database_qualified_columns_do_not_mix(self):
+        """Same-named tables in two databases complete their own columns."""
+        sql = "SELECT * FROM a.s.t x JOIN b.s.t y ON x.id = y."
+        columns = {"a.s.t": ["a_id"], "b.s.t": ["b_id"]}
+        assert get_completions(sql, len(sql), [], columns) == ["b_id"]
+
+    def test_three_part_names_complete_one_level_at_a_time(self):
+        databases = {"app": [("dbo", "users"), ("audit", "log")], "other": []}
+
+        def complete(sql):
+            return get_completions(sql, len(sql), ["orders"], {}, databases=databases)
+
+        assert "app" in complete("SELECT * FROM ap")
+        assert complete("SELECT * FROM app.") == ["dbo", "audit"]
+        assert complete("SELECT * FROM APP.audit.") == ["log"]
+        assert complete("SELECT * FROM other.") == []
 
     def test_bracketed_identifiers(self):
         """Extract tables with bracket quoting."""

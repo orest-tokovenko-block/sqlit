@@ -478,10 +478,10 @@ class QueryResultsMixin:
         ref = refs[0]
         schema = ref.schema
         name = ref.name
-        database = None
+        database = ref.database
         table_metadata = getattr(self, "_table_metadata", {}) or {}
-        key_candidates = [name.lower()]
-        if schema:
+        key_candidates = [ref.lookup_key]
+        if schema and not database:
             key_candidates.insert(0, f"{schema}.{name}".lower())
         for key in key_candidates:
             metadata = table_metadata.get(key)

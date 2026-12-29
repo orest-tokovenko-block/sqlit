@@ -6,7 +6,7 @@ Orchestrates context detection and completion generation.
 from __future__ import annotations
 
 import re
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 
 from sqlit.domains.query.app.multi_statement import split_statements
 
@@ -27,6 +27,8 @@ from .core import (
     get_identifier_namespaces,
     get_last_token_info,
     get_names_for_namespace,
+    get_names_in_database,
+    get_table_path_qualifiers,
     is_inside_string,
     remove_comments,
     remove_string_literals,
@@ -201,6 +203,7 @@ def get_completions(
     include_functions: bool = True,
     *,
     dialect: str | None = None,
+    databases: Mapping[str, Sequence[tuple[str, str]]] | None = None,
 ) -> list[str]:
     """Get completion suggestions for the given SQL and cursor position.
 
@@ -212,6 +215,8 @@ def get_completions(
         procedures: Optional list of stored procedure names
         include_keywords: Whether to include SQL keywords
         include_functions: Whether to include SQL functions
+        databases: Known database names mapped to the (schema, name) pairs
+            loaded for each; empty for databases that are not loaded yet
 
     Returns:
         List of completion suggestions
@@ -387,32 +392,33 @@ def get_completions(
         table_refs.extend(extract_delete_table_refs(sql))
         result_cols = []
         for ref in table_refs:
-            table_key = ref.name.lower()
+            table_key = ref.lookup_key
             if table_key in columns:
                 result_cols.extend(columns[table_key])
         if result_cols:
             return fuzzy_match(current_word, result_cols)
 
-    # Schema.table prefix → suggest tables after schema name
-    # Pattern: FROM/JOIN schema. or schema.partial
-    namespace_match = re.search(
-        r"\b(?:FROM|JOIN|APPLY)\s+"
-        r"(?:(?:\[([^\]]+)\]|(\w+))\.)?"
-        r"(?:\[([^\]]+)\]|(\w+))\.\[?\w*$",
-        clean_before,
-        re.IGNORECASE,
-    )
-    if namespace_match:
-        database = namespace_match.group(1) or namespace_match.group(2) or ""
-        namespace = namespace_match.group(3) or namespace_match.group(4)
-        names = get_names_for_namespace(namespace, tables)
-        candidates = list(names if names else tables)
+    # Qualified prefix -> suggest what belongs to that schema or database
+    # Pattern: FROM/JOIN schema.partial, database.partial or database.schema.partial
+    qualifiers = get_table_path_qualifiers(clean_before)
+    if qualifiers:
+        namespace = qualifiers[-1]
+        in_database = get_names_in_database(qualifiers, databases or {})
+        if in_database is None:
+            candidates = get_names_for_namespace(namespace, tables) or list(tables)
+        else:
+            candidates = list(in_database)
+            if len(qualifiers) == 1:
+                # The active database may also have a schema with this name.
+                schema_tables = [t for t in tables if len(split_identifier_parts(t)) == 2]
+                candidates.extend(get_names_for_namespace(namespace, schema_tables))
+            candidates = list(dict.fromkeys(candidates))
         if include_functions:
             candidates.extend(
                 scoped_routine_names(
                     table_function_routines,
                     schema=namespace,
-                    database=database,
+                    database=qualifiers[0] if len(qualifiers) == 2 else "",
                 )
             )
         return fuzzy_match(current_word, candidates)
@@ -436,7 +442,7 @@ def get_completions(
         table_refs = extract_table_refs(sql)
         result_cols = []
         for ref in table_refs:
-            table_key = ref.name.lower()
+            table_key = ref.lookup_key
             if table_key in columns:
                 result_cols.extend(columns[table_key])
         if result_cols:
@@ -489,6 +495,7 @@ def get_completions(
             if include_functions:
                 results.extend(table_function_names)
             results.extend(cte_names)
+            results.extend(databases or ())
 
         elif suggestion.type == SuggestionType.COLUMN:
             # Check if we're in SELECT clause (before FROM) to add special keywords
@@ -503,7 +510,7 @@ def get_completions(
                 results.extend(SELECT_CLAUSE_KEYWORDS)
 
             for ref in table_refs:
-                table_key = ref.name.lower()
+                table_key = ref.lookup_key
                 if table_key in columns:
                     results.extend(columns[table_key])
 

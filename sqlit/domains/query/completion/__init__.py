@@ -20,6 +20,7 @@ from .core import (
     TableRef,
     build_alias_map,
     extract_cte_names,
+    extract_leading_qualifiers,
     extract_table_refs,
     find_context_keyword,
     find_current_clause,
@@ -28,6 +29,7 @@ from .core import (
     get_all_functions,
     get_all_keywords,
     get_current_word,
+    get_table_path_qualifiers,
     is_inside_string,
     remove_comments,
     remove_string_literals,
@@ -67,6 +69,7 @@ __all__ = [
     "RESERVED_WORDS",
     # Utilities
     "fuzzy_match",
+    "extract_leading_qualifiers",
     "extract_table_refs",
     "extract_cte_names",
     "get_all_keywords",
@@ -94,5 +97,6 @@ __all__ = [
     "find_last_keyword",
     "find_current_clause",
     "get_current_word",
+    "get_table_path_qualifiers",
     "build_alias_map",
 ]

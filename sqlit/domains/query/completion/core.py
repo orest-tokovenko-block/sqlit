@@ -6,6 +6,7 @@ Shared logic for fuzzy matching, table extraction, keywords, and helper function
 from __future__ import annotations
 
 import re
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from enum import Enum, auto
 from typing import NamedTuple
@@ -42,6 +43,18 @@ class TableRef:
     name: str
     alias: str | None = None
     schema: str | None = None
+    database: str | None = None
+
+    @property
+    def lookup_key(self) -> str:
+        """Key for this table in the column and metadata maps.
+
+        Database-qualified references use the full path, so same-named tables
+        in different databases stay distinct.
+        """
+        if self.database:
+            return f"{self.database}.{self.schema}.{self.name}".lower()
+        return self.name.lower()
 
 
 # Reserved words that cannot be aliases
@@ -250,6 +263,66 @@ def get_names_for_namespace(namespace: str, identifiers: list[str]) -> list[str]
     return names
 
 
+_IDENTIFIER = r'(?:"[^"]+"|`[^`]+`|\[[^\]]+\]|\w+)'
+# Up to database.schema.table, followed by an optional alias
+TABLE_REF_PATTERN = rf"({_IDENTIFIER}(?:\.{_IDENTIFIER}){{0,2}})(?:\s+(?:AS\s+)?(\w+))?"
+
+
+def build_table_ref(identifier: str, alias: str | None) -> TableRef | None:
+    """Build a TableRef from a possibly qualified identifier."""
+    parts = split_identifier_parts(identifier)
+    if not parts:
+        return None
+    if alias and alias.lower() in RESERVED_WORDS:
+        alias = None
+    return TableRef(
+        name=parts[-1],
+        alias=alias,
+        schema=parts[-2] if len(parts) > 1 else None,
+        database=parts[-3] if len(parts) > 2 else None,
+    )
+
+
+def get_table_path_qualifiers(before_cursor: str) -> list[str]:
+    """Return the qualifiers already typed before the cursor in a table position.
+
+    ``FROM db.schema.ta`` gives ``["db", "schema"]``; an unqualified name gives ``[]``.
+    """
+    match = re.search(
+        r"\b(?:FROM|JOIN|APPLY)\s+((?:(?:\[[^\]]+\]|\w+)\.){1,2})\[?\w*$",
+        before_cursor,
+        re.IGNORECASE,
+    )
+    return split_identifier_parts(match.group(1)) if match else []
+
+
+def extract_leading_qualifiers(sql: str) -> list[str]:
+    """Return the first qualifier of each qualified table name, complete or not.
+
+    The dot is required, so a name still being typed is never returned.
+    """
+    pattern = rf"\b(?:FROM|JOIN|UPDATE|INTO)\s+({_IDENTIFIER})\."
+    return [part for match in re.finditer(pattern, sql, re.IGNORECASE) for part in split_identifier_parts(match.group(1))]
+
+
+def get_names_in_database(
+    qualifiers: list[str],
+    databases: Mapping[str, Sequence[tuple[str, str]]],
+) -> list[str] | None:
+    """Return what can follow ``database.`` or ``database.schema.``.
+
+    Returns None when the first qualifier is not a known database.
+    """
+    wanted = qualifiers[0].lower()
+    objects = next((objs for name, objs in databases.items() if name.lower() == wanted), None)
+    if objects is None:
+        return None
+    if len(qualifiers) == 1:
+        schemas = list(dict.fromkeys(schema for schema, _ in objects if schema))
+        return schemas or [name for _, name in objects]
+    return [name for schema, name in objects if schema.lower() == qualifiers[1].lower()]
+
+
 def extract_table_refs(sql: str) -> list[TableRef]:
     """Extract table references and aliases from SQL.
 
@@ -259,6 +332,7 @@ def extract_table_refs(sql: str) -> list[TableRef]:
     - FROM users AS u
     - JOIN orders o ON ...
     - FROM schema.users u
+    - FROM database.schema.users u
     - FROM "quoted_table" (PostgreSQL)
     - FROM [bracketed_table] (SQL Server)
     - FROM `backtick_table` (MySQL)
@@ -269,55 +343,19 @@ def extract_table_refs(sql: str) -> list[TableRef]:
         sql: The SQL text to parse
 
     Returns:
-        List of TableRef objects with name, alias, and optional schema
+        List of TableRef objects with name, alias, and optional schema and database
     """
-    refs: list[TableRef] = []
 
-    # Pattern to match quoted identifiers: "name", [name], `name`, or unquoted name
-    ident = r'(?:"([^"]+)"|`([^`]+)`|\[([^\]]+)\]|(\w+))'
-
-    # Pattern for FROM/JOIN
-    from_join_pattern = (
-        r"(?:FROM|JOIN)\s+"
-        + r"(?:" + ident + r"\.)?"  # optional schema
-        + ident  # table name (required)
-        + r"(?:\s+(?:AS\s+)?(\w+))?"  # optional alias
+    patterns = (
+        r"(?:FROM|JOIN)\s+" + TABLE_REF_PATTERN,
+        r"\bUPDATE\s+" + TABLE_REF_PATTERN + r"(?=\s+SET\b)",
     )
-
-    for match in re.finditer(from_join_pattern, sql, re.IGNORECASE):
-        groups = match.groups()
-        schema = next((g for g in groups[0:4] if g is not None), None)
-        table = next((g for g in groups[4:8] if g is not None), None)
-        alias = groups[8]
-
-        if alias and alias.lower() in RESERVED_WORDS:
-            alias = None
-
-        if table:
-            refs.append(TableRef(name=table, alias=alias, schema=schema))
-
-    # Pattern for UPDATE table [alias] SET
-    update_pattern = (
-        r"\bUPDATE\s+"
-        + r"(?:" + ident + r"\.)?"  # optional schema
-        + ident  # table name (required)
-        + r"(?:\s+(?:AS\s+)?(\w+))?"  # optional alias
-        + r"(?=\s+SET\b)"  # followed by SET (lookahead)
-    )
-
-    for match in re.finditer(update_pattern, sql, re.IGNORECASE):
-        groups = match.groups()
-        schema = next((g for g in groups[0:4] if g is not None), None)
-        table = next((g for g in groups[4:8] if g is not None), None)
-        alias = groups[8]
-
-        if alias and alias.lower() in RESERVED_WORDS:
-            alias = None
-
-        if table:
-            refs.append(TableRef(name=table, alias=alias, schema=schema))
-
-    return refs
+    refs = [
+        build_table_ref(match.group(1), match.group(2))
+        for pattern in patterns
+        for match in re.finditer(pattern, sql, re.IGNORECASE)
+    ]
+    return [ref for ref in refs if ref is not None]
 
 
 def extract_cte_names(sql: str) -> list[str]:
@@ -525,7 +563,9 @@ def build_alias_map(refs: list[TableRef], known_tables: list[str]) -> dict[str, 
     alias_map: dict[str, str] = {}
 
     for ref in refs:
-        if ref.alias and ref.name.lower() in known_lower:
+        if ref.database:
+            alias_map[(ref.alias or ref.name).lower()] = ref.lookup_key
+        elif ref.alias and ref.name.lower() in known_lower:
             alias_map[ref.alias.lower()] = ref.name
 
     return alias_map

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 
-from .core import RESERVED_WORDS, Suggestion, SuggestionType, TableRef
+from .core import TABLE_REF_PATTERN, Suggestion, SuggestionType, TableRef, build_table_ref
 
 
 def get_delete_context(before_cursor: str) -> list[Suggestion] | None:
@@ -58,28 +58,8 @@ def extract_delete_table_refs(sql: str) -> list[TableRef]:
     Returns:
         List of TableRef objects
     """
-    refs: list[TableRef] = []
-
-    # Pattern: DELETE FROM table [alias]
-    ident = r'(?:"([^"]+)"|`([^`]+)`|\[([^\]]+)\]|(\w+))'
-
-    delete_from_pattern = (
-        r"\bDELETE\s+FROM\s+"
-        + r"(?:" + ident + r"\.)?"  # optional schema
-        + ident  # table name (required)
-        + r"(?:\s+(?:AS\s+)?(\w+))?"  # optional alias
-    )
-
-    for match in re.finditer(delete_from_pattern, sql, re.IGNORECASE):
-        groups = match.groups()
-        schema = next((g for g in groups[0:4] if g is not None), None)
-        table = next((g for g in groups[4:8] if g is not None), None)
-        alias = groups[8]
-
-        if alias and alias.lower() in RESERVED_WORDS:
-            alias = None
-
-        if table:
-            refs.append(TableRef(name=table, alias=alias, schema=schema))
-
-    return refs
+    refs = [
+        build_table_ref(match.group(1), match.group(2))
+        for match in re.finditer(r"\bDELETE\s+FROM\s+" + TABLE_REF_PATTERN, sql, re.IGNORECASE)
+    ]
+    return [ref for ref in refs if ref is not None]
