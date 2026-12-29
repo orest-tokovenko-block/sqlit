@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Awaitable
+from collections.abc import Awaitable, Callable
 from typing import TYPE_CHECKING, Any, Protocol
 
 if TYPE_CHECKING:
@@ -26,6 +26,9 @@ class QueryStateProtocol(Protocol):
     _cancellable_query: Any | None
     _query_spinner: Spinner | None
     _process_worker_client: Any | None
+    _visual_anchor: tuple[int, int] | None
+    _visual_cursor: tuple[int, int] | None
+    _visual_line_anchor_row: int | None
     _process_worker_client_error: str | None
     _process_worker_last_used: float | None
     _process_worker_idle_timer: Timer | None
@@ -219,6 +222,21 @@ class QueryActionsProtocol(Protocol):
         ...
 
     def _show_change_char_pending_menu(self, motion: str) -> None:
+        ...
+
+    def _replace_visual_selection(self, transform: Callable[[str], str]) -> None:
+        ...
+
+    def _show_visual_text_object_menu(self, mode: str) -> None:
+        ...
+
+    def _select_text_object(self, obj_char: str, around: bool) -> None:
+        ...
+
+    def _update_query_visual_selection(self, cursor: tuple[int, int] | None = None) -> None:
+        ...
+
+    def _update_visual_line_selection(self, cursor_row: int | None = None) -> None:
         ...
 
     def _show_change_text_object_menu(self, mode: str) -> None:

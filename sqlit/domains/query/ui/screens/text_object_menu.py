@@ -19,6 +19,7 @@ class TextObjectMenuScreen(ModalScreen[str | None]):
         Binding("escape", "cancel", "Cancel", show=False),
         Binding("w", "select_w", "word", show=False),
         Binding("W", "select_W", "WORD", show=False),
+        Binding("p", "select_paragraph", "paragraph", show=False),
         Binding("(", "select_paren", "(", show=False),
         Binding(")", "select_paren", ")", show=False),
         Binding("b", "select_paren", "b", show=False),
@@ -58,7 +59,7 @@ class TextObjectMenuScreen(ModalScreen[str | None]):
 
         Args:
             mode: Either "inner" or "around"
-            operator: The operator context ("delete", "yank", or "change")
+            operator: The operator context ("delete", "yank", "change", or "select")
         """
         super().__init__()
         self._mode = mode
@@ -72,7 +73,7 @@ class TextObjectMenuScreen(ModalScreen[str | None]):
         content = f"""[bold $text-muted]{title}[/]
 
 [bold $text-muted]Words[/]
-  [bold $warning]w[/] word    [bold $warning]W[/] WORD
+  [bold $warning]w[/] word    [bold $warning]W[/] WORD    [bold $warning]p[/] paragraph
 
 [bold $text-muted]Brackets[/]
   [bold $warning]( ) b[/] parentheses
@@ -95,7 +96,7 @@ class TextObjectMenuScreen(ModalScreen[str | None]):
 
         # Accept text object chars directly
         char = event.character if hasattr(event, "character") else None
-        valid_text_objects = set('wW"\'()[]{}bB<>`')
+        valid_text_objects = set('wWp"\'()[]{}bB<>`')
         if char and char in valid_text_objects:
             self.dismiss(char)
             event.stop()
@@ -108,6 +109,9 @@ class TextObjectMenuScreen(ModalScreen[str | None]):
 
     def action_select_W(self) -> None:
         self.dismiss("W")
+
+    def action_select_paragraph(self) -> None:
+        self.dismiss("p")
 
     def action_select_paren(self) -> None:
         self.dismiss("(")

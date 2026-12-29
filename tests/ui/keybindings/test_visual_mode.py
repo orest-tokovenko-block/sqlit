@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import pytest
 
 from sqlit.core.vim import VimMode
@@ -495,3 +497,82 @@ class TestVisualModeOperators:
 
             assert app.vim_mode == VimMode.INSERT
             assert app.query_input.text == "alpha\ngamma"
+
+
+TWO_QUERIES = "select a\nfrom foo\n\nselect b\nfrom bar(x, y)"
+
+
+class TestVisualCaseAndTextObjects:
+    """u/U and i/a + text object, pressed as real keys."""
+
+    @staticmethod
+    async def _press(cursor: tuple[int, int], *keys: str) -> SimpleNamespace:
+        app = _make_app()
+        async with app.run_test(size=(100, 35)) as pilot:
+            app.action_focus_query()
+            await pilot.pause()
+            app.query_input.text = TWO_QUERIES
+            app.query_input.cursor_location = cursor
+            await pilot.pause()
+            for key in keys:
+                await pilot.press(key)
+                await pilot.pause()
+            return SimpleNamespace(
+                text=app.query_input.text,
+                cursor=app.query_input.cursor_location,
+                selected=app.query_input.selected_text,
+                mode=app.vim_mode,
+                rows=app._get_visual_line_range(),
+            )
+
+    @pytest.mark.asyncio
+    async def test_uppercase_charwise_selection(self) -> None:
+        result = await self._press((0, 0), "v", "l", "l", "U")
+        assert result.text == TWO_QUERIES.replace("select a", "SELect a")
+        assert result.mode == VimMode.NORMAL
+        assert result.cursor == (0, 0)
+
+    @pytest.mark.asyncio
+    async def test_uppercase_then_lowercase_lines(self) -> None:
+        result = await self._press((0, 3), "V", "j", "U")
+        assert result.text.startswith("SELECT A\nFROM FOO\n\nselect b")
+        result = await self._press((0, 3), "V", "j", "U", "V", "u")
+        assert result.text.startswith("select a\nFROM FOO\n")
+
+    @pytest.mark.asyncio
+    async def test_backward_selection(self) -> None:
+        result = await self._press((0, 2), "v", "h", "h", "U")
+        assert result.text.startswith("SELect a")
+
+    @pytest.mark.asyncio
+    async def test_case_change_is_one_undo_step(self) -> None:
+        result = await self._press((0, 0), "v", "a", "p", "U", "u")
+        assert result.text == TWO_QUERIES
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("enter", ["v", "V"])
+    async def test_vap_selects_whole_lines(self, enter: str) -> None:
+        result = await self._press((1, 2), enter, "a", "p")
+        assert result.mode == VimMode.VISUAL_LINE
+        assert result.rows == (0, 2)
+
+    @pytest.mark.asyncio
+    async def test_vip_then_extend_and_delete(self) -> None:
+        result = await self._press((0, 0), "v", "i", "p", "j", "d")
+        assert result.text == "select b\nfrom bar(x, y)"
+
+    @pytest.mark.asyncio
+    async def test_dap_deletes_the_block(self) -> None:
+        result = await self._press((0, 0), "d", "a", "p")
+        assert result.text == "select b\nfrom bar(x, y)"
+
+    @pytest.mark.asyncio
+    async def test_vi_paren_selects_inside_brackets(self) -> None:
+        result = await self._press((4, 10), "v", "i", "(", "U")
+        assert result.text.endswith("from bar(X, Y)")
+
+    @pytest.mark.asyncio
+    async def test_cancelled_menu_keeps_the_selection(self) -> None:
+        result = await self._press((0, 0), "v", "l", "i", "escape")
+        assert result.mode == VimMode.VISUAL
+        assert result.selected == "se"

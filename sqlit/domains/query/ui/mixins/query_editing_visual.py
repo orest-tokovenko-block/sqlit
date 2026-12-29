@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 from sqlit.shared.ui.protocols import QueryMixinHost
 
 
@@ -148,6 +150,78 @@ class QueryEditingVisualMixin:
         # _change_selection calls _enter_insert_mode which handles
         # vim_mode, visuals, and footer updates.
         self._change_selection()
+
+    def action_visual_lowercase(self: QueryMixinHost) -> None:
+        """Lowercase the selection (u), in either visual mode."""
+        self._replace_visual_selection(str.lower)
+
+    def action_visual_uppercase(self: QueryMixinHost) -> None:
+        """Uppercase the selection (U), in either visual mode."""
+        self._replace_visual_selection(str.upper)
+
+    def _replace_visual_selection(self: QueryMixinHost, transform: Callable[[str], str]) -> None:
+        """Replace the selection with its transformed text and return to normal mode."""
+        from sqlit.core.vim import VimMode
+        from sqlit.domains.query.editing import get_selection_text
+
+        start, end = self._ordered_selection(self.query_input.selection)
+        selected = get_selection_text(self.query_input.text, *start, *end)
+        self._push_undo_state()
+        self.query_input.replace(transform(selected), start, end)
+
+        self._visual_anchor = None
+        self._visual_cursor = None
+        self._visual_line_anchor_row = None
+        self.vim_mode = VimMode.NORMAL
+        self.query_input.cursor_location = start
+        self._update_vim_mode_visuals()
+        self._update_footer_bindings()
+
+    def action_visual_select_inner(self: QueryMixinHost) -> None:
+        """Select inside a text object (i), in either visual mode."""
+        self._show_visual_text_object_menu("inner")
+
+    def action_visual_select_around(self: QueryMixinHost) -> None:
+        """Select around a text object (a), in either visual mode."""
+        self._show_visual_text_object_menu("around")
+
+    def _show_visual_text_object_menu(self: QueryMixinHost, mode: str) -> None:
+        """Show the text object menu and select the chosen object."""
+        from sqlit.domains.query.ui.screens import TextObjectMenuScreen
+
+        def handle_result(obj_char: str | None) -> None:
+            if obj_char:
+                self._select_text_object(obj_char, mode == "around")
+
+        self.push_screen(TextObjectMenuScreen(mode, operator="select"), handle_result)
+
+    def _select_text_object(self: QueryMixinHost, obj_char: str, around: bool) -> None:
+        """Select a text object, switching to the visual mode that fits it."""
+        from sqlit.core.vim import VimMode
+        from sqlit.domains.query.editing import MotionType, get_text_object
+
+        row, col = self._visual_cursor or self.query_input.cursor_location
+        found = get_text_object(obj_char, self.query_input.text, row, col, around)
+        if found is None:
+            return
+        start = (found.start.row, found.start.col)
+        end = (found.end.row, found.end.col)
+        if end < start:
+            return  # Nothing between the delimiters
+
+        if found.motion_type == MotionType.LINEWISE:
+            self._visual_anchor = None
+            self._visual_cursor = None
+            self._visual_line_anchor_row = start[0]
+            self.vim_mode = VimMode.VISUAL_LINE
+            self._update_visual_line_selection(cursor_row=end[0])
+        else:
+            self._visual_line_anchor_row = None
+            self._visual_anchor = start
+            self.vim_mode = VimMode.VISUAL
+            self._update_query_visual_selection(cursor=end)
+        self._update_vim_mode_visuals()
+        self._update_footer_bindings()
 
     def action_visual_execute(self: QueryMixinHost) -> None:
         """Execute the visually selected text."""

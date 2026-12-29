@@ -10,7 +10,7 @@ from sqlit.domains.query.editing.text_objects import (
     text_object_WORD,
     text_object_word,
 )
-from sqlit.domains.query.editing.types import Position
+from sqlit.domains.query.editing.types import MotionType, Position
 
 
 class TestWordTextObjects:
@@ -198,7 +198,7 @@ class TestTextObjectRegistry:
 
     def test_all_text_objects_registered(self) -> None:
         expected = {
-            "w", "W",
+            "w", "W", "p",
             '"', "'", "`",
             "(", ")", "b",
             "[", "]",
@@ -206,3 +206,31 @@ class TestTextObjectRegistry:
             "<", ">",
         }
         assert set(TEXT_OBJECT_CHARS.keys()) == expected
+
+
+class TestParagraphTextObject:
+    TEXT = "select 1\nfrom a\n\n  \nselect 2\nfrom b"
+
+    def _rows(self, row: int, around: bool, text: str | None = None) -> tuple[int, int]:
+        result = get_text_object("p", self.TEXT if text is None else text, row, 0, around)
+        assert result is not None
+        assert result.motion_type == MotionType.LINEWISE
+        return result.start.row, result.end.row
+
+    def test_inside_is_the_contiguous_block(self) -> None:
+        assert self._rows(1, around=False) == (0, 1)
+        assert self._rows(4, around=False) == (4, 5)
+
+    def test_around_takes_following_blank_lines(self) -> None:
+        assert self._rows(0, around=True) == (0, 3)
+
+    def test_around_last_block_takes_preceding_blank_lines(self) -> None:
+        assert self._rows(5, around=True) == (2, 5)
+
+    def test_on_a_blank_line(self) -> None:
+        assert self._rows(2, around=False) == (2, 3)
+        assert self._rows(3, around=True) == (2, 5)
+
+    def test_single_block_and_empty_text(self) -> None:
+        assert self._rows(0, around=True, text="select 1") == (0, 0)
+        assert self._rows(0, around=False, text="") == (0, 0)

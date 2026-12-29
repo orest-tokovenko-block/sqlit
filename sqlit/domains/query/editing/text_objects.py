@@ -308,6 +308,39 @@ def text_object_bracket(
 
 
 # ============================================================================
+# Paragraph text objects: ip, ap
+# ============================================================================
+
+
+def text_object_paragraph(
+    text: str, row: int, col: int, around: bool = False
+) -> Range | None:
+    """Select the block of consecutive non-blank lines under the cursor (ip/ap).
+
+    On a blank line, selects the run of blank lines instead. Around also takes
+    the blank lines after the block, or those before it when none follow.
+    """
+    lines, row, col = _normalize(text, row, col)
+
+    def extend(from_row: int, step: int, blank: bool) -> int:
+        """Return the last row in this direction whose blankness matches."""
+        while 0 <= from_row + step < len(lines) and (not lines[from_row + step].strip()) == blank:
+            from_row += step
+        return from_row
+
+    blank = not lines[row].strip()
+    start = extend(row, -1, blank)
+    end = extend(row, 1, blank)
+    if around:
+        after = extend(end, 1, not blank)
+        if after == end and not blank:
+            start = extend(start, -1, not blank)
+        end = after
+
+    return Range(Position(start, 0), Position(end, len(lines[end])), MotionType.LINEWISE)
+
+
+# ============================================================================
 # Text object registry
 # ============================================================================
 
@@ -315,6 +348,7 @@ def text_object_bracket(
 TEXT_OBJECT_CHARS: dict[str, tuple[str, str | None]] = {
     "w": ("word", None),
     "W": ("WORD", None),
+    "p": ("paragraph", None),
     '"': ("quote", '"'),
     "'": ("quote", "'"),
     "`": ("quote", "`"),
@@ -344,6 +378,8 @@ def get_text_object(
         return text_object_word(text, row, col, around)
     elif obj_type == "WORD":
         return text_object_WORD(text, row, col, around)
+    elif obj_type == "paragraph":
+        return text_object_paragraph(text, row, col, around)
     elif obj_type == "quote":
         return text_object_quote(text, row, col, around, quote=arg or '"')
     elif obj_type == "bracket":

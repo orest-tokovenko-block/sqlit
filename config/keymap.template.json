@@ -119,6 +119,10 @@
           "x"
         ],
         "visual_change": "c",
+        "visual_lowercase": "u",
+        "visual_uppercase": "U",
+        "visual_select_inner": "i",
+        "visual_select_around": "a",
         "visual_execute": "enter",
         "cursor_left": [
           "h",
@@ -163,6 +167,10 @@
           "x"
         ],
         "visual_line_change": "c",
+        "visual_lowercase": "u",
+        "visual_uppercase": "U",
+        "visual_select_inner": "i",
+        "visual_select_around": "a",
         "cursor_down": [
           "j",
           "down"

@@ -31,6 +31,10 @@ class QueryVisualModeState(State):
         self.allows("visual_delete", label="Delete", help="Delete selection")
         self.allows("visual_change", label="Change", help="Change selection")
         self.allows("visual_execute", label="Execute", help="Execute selection")
+        self.allows("visual_lowercase", help="Lowercase selection")
+        self.allows("visual_uppercase", help="Uppercase selection")
+        self.allows("visual_select_inner", help="Select inside text object")
+        self.allows("visual_select_around", help="Select around text object")
         # All cursor motions
         self.allows("cursor_left", help="Move cursor left")
         self.allows("cursor_right", help="Move cursor right")

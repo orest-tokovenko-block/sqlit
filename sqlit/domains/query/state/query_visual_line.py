@@ -50,6 +50,10 @@ class QueryVisualLineModeState(State):
             label="Execute",
             help="Execute selected lines",
         )
+        self.allows("visual_lowercase", help="Lowercase selection")
+        self.allows("visual_uppercase", help="Uppercase selection")
+        self.allows("visual_select_inner", help="Select inside text object")
+        self.allows("visual_select_around", help="Select around text object")
         # Vertical cursor movement
         self.allows("cursor_up", help="Extend selection up")
         self.allows("cursor_down", help="Extend selection down")

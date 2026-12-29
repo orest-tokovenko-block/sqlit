@@ -277,6 +277,8 @@ class UIStateMachine:
         s.binding(k("visual_yank", "y"), "Yank selection")
         s.binding(k("visual_delete", "d"), "Delete selection")
         s.binding(k("visual_change", "c"), "Change selection")
+        s.binding(f"{k('visual_lowercase', 'u')}/{k('visual_uppercase', 'U')}", "Lowercase/uppercase selection")
+        s.binding(f"{k('visual_select_inner', 'i')}/{k('visual_select_around', 'a')}", "Select inside/around text object")
         s.binding(k("visual_execute", "<enter>"), "Execute selection")
         sections.append(s)
 
@@ -292,6 +294,8 @@ class UIStateMachine:
         s.binding(k("visual_line_yank", "y"), "Yank selected lines")
         s.binding(k("visual_line_delete", "d"), "Delete selected lines")
         s.binding(k("visual_line_change", "c"), "Change selected lines")
+        s.binding(f"{k('visual_lowercase', 'u')}/{k('visual_uppercase', 'U')}", "Lowercase/uppercase selection")
+        s.binding(f"{k('visual_select_inner', 'i')}/{k('visual_select_around', 'a')}", "Select inside/around text object")
         s.binding(k("visual_line_execute", "<enter>"), "Execute selected lines")
         sections.append(s)
 
@@ -324,6 +328,7 @@ class UIStateMachine:
             title=f"TEXT OBJECTS (with {inner}=inner, {around}=around)",
         )
         s.binding(f"{inner}w/{around}w", "Word")
+        s.binding(f"{inner}p/{around}p", "Paragraph")
         s.binding(f'{inner}"/{around}"', "Double quotes")
         s.binding(f"{inner}'/{around}'", "Single quotes")
         s.binding(f"{inner})/{around})", "Parentheses")
