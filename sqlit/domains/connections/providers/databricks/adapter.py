@@ -20,6 +20,7 @@ from sqlit.domains.connections.providers.adapters.base import (
     TableInfo,
     TriggerInfo,
 )
+from sqlit.domains.connections.providers.databricks.token_store import KeyringTokenStore
 
 if TYPE_CHECKING:
     from sqlit.domains.connections.domain.config import ConnectionConfig
@@ -129,6 +130,7 @@ class DatabricksAdapter(CursorBasedAdapter):
         if schema:
             connect_args["schema"] = schema
 
+        token_store: KeyringTokenStore | None = None
         auth_type = extras.get("auth_type", "pat")
         if auth_type == "pat":
             token = extras.get("access_token") or endpoint.password
@@ -137,6 +139,8 @@ class DatabricksAdapter(CursorBasedAdapter):
             connect_args["access_token"] = token
         elif auth_type == "oauth-u2m":
             connect_args["auth_type"] = "databricks-oauth"
+            token_store = KeyringTokenStore(endpoint.host)
+            connect_args["experimental_oauth_persistence"] = token_store
         elif auth_type == "oauth-m2m":
             client_id = extras.get("client_id")
             client_secret = config.get_option("client_secret")
@@ -160,7 +164,14 @@ class DatabricksAdapter(CursorBasedAdapter):
         connect_args.pop("http_path", None)
         connect_args["http_path"] = http_path
 
-        return sql_module.connect(**connect_args)
+        try:
+            return sql_module.connect(**connect_args)
+        except KeyError:
+            # The connector raises this when the server rejects a stored refresh token.
+            if token_store is None or token_store.read() is None:
+                raise
+            token_store.clear()
+            return sql_module.connect(**connect_args)
 
     def get_databases(self, conn: Any) -> list[str]:
         """List Unity Catalog catalogs."""
