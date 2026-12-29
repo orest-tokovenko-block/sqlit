@@ -152,6 +152,9 @@ class _FilterHost(TreeFilterMixin):
     def _update_footer_bindings(self) -> None:
         pass
 
+    def _get_node_kind(self, node):
+        return node.data.get_node_kind()
+
     def _activate_tree_node(self, _node) -> None:
         pass
 

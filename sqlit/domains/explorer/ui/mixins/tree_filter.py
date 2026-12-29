@@ -86,6 +86,8 @@ class TreeFilterMixin:
     _tree_filter_match_index: int = 0
     _tree_original_labels: dict[int, str] = {}
     _tree_snapshot: list[_NodeSnapshot] | None = None
+    # Whether filtering has removed nodes since the snapshot was last applied
+    _tree_filter_pruned: bool = False
 
     def action_tree_filter(self: TreeFilterMixinHost) -> None:
         """Open the tree filter."""
@@ -172,6 +174,8 @@ class TreeFilterMixin:
         except Exception:
             pass
         self._activate_tree_node(node)
+        if node.allow_expand and self._get_node_kind(node) != "connection":
+            node.expand()
 
     def _find_node_by_data(self: TreeFilterMixinHost, data: Any) -> Any | None:
         """Locate the node in the current tree whose `.data` is `data`."""
@@ -435,6 +439,8 @@ class TreeFilterMixin:
                 self._set_node_visibility(child, match_ids, ancestor_ids, should_show)
 
         # Remove non-matching nodes
+        if nodes_to_remove:
+            self._tree_filter_pruned = True
         for child in nodes_to_remove:
             try:
                 child.remove()
@@ -452,8 +458,9 @@ class TreeFilterMixin:
     def _restore_tree_from_snapshot(self: TreeFilterMixinHost) -> None:
         """Rebuild the root's children from the snapshot taken at filter open."""
         snapshot = self._tree_snapshot
-        if snapshot is None:
+        if snapshot is None or not self._tree_filter_pruned:
             return
+        self._tree_filter_pruned = False
         root = self.object_tree.root
         # Clear existing children (works for both Textual TreeNode and the
         # test mock — both implement child.remove()).

@@ -85,6 +85,11 @@ class TreeMixin(TreeSchemaMixin, TreeLabelMixin):
         """Load child objects when a node is expanded."""
         node = event.node
 
+        if getattr(self, "_tree_filter_visible", False):
+            # Filtering rebuilds the tree, so a folder emptied by the filter is
+            # not one that still needs loading.
+            return
+
         tree_expansion_state.update_expanded_state(self, node, expanded=True)
         self._schedule_expanded_state_persist()
 
@@ -96,6 +101,10 @@ class TreeMixin(TreeSchemaMixin, TreeLabelMixin):
         if self._get_node_kind(node) == "database":
             self._collapse_other_database_nodes(node)
             self._ensure_database_connection_async(data.name)
+            if not node.children:
+                tree_builder.add_database_object_nodes(self, node, data.name)
+                tree_expansion_state.restore_subtree_expansion(self, node)
+            return
 
         if self._get_node_kind(node) == "connection":
             config = getattr(data, "config", None)

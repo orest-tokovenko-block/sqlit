@@ -284,8 +284,8 @@ def on_folder_loaded(
                 db_label = escape_markup(str(db))
             db_node = node.add(db_label)
             db_node.data = DatabaseNode(name=str(db))
+            # Object folders are added on expand; servers can have thousands of databases.
             db_node.allow_expand = True
-            tree_builder.add_database_object_nodes(host, db_node, str(db))
 
         return
 
