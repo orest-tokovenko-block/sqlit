@@ -312,7 +312,8 @@ def cmd_query(
                 else:
                     _output_table(columns, rows, result.truncated)
             else:
-                print(f"Query executed successfully. Rows affected: {result.rows_affected}")
+                count = f". Rows affected: {result.rows_affected}" if result.rows_affected >= 0 else ""
+                print(f"Query executed successfully{count}")
 
             return 0
 

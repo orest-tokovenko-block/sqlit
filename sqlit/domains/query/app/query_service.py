@@ -123,6 +123,21 @@ class DialectQueryAnalyzer:
         return self._fallback.classify(query)
 
 
+def returns_rows(query: str, analyzer: QueryAnalyzer, dialect: Any) -> bool:
+    """Whether to fetch a result set, by keyword or because the database says so."""
+    if analyzer.classify(query) == QueryKind.RETURNS_ROWS:
+        return True
+    classifier = getattr(dialect, "classify_query", None)
+    return callable(classifier) and classifier(query) is True
+
+
+def format_rows_affected(count: int) -> str:
+    """Describe the outcome of a statement without a result set."""
+    if count < 0:
+        return "Query executed successfully"
+    return f"{count} row(s) affected"
+
+
 @dataclass
 class QueryResult:
     """Result of a SELECT-type query execution."""
@@ -135,7 +150,10 @@ class QueryResult:
 
 @dataclass
 class NonQueryResult:
-    """Result of a non-SELECT query execution (INSERT, UPDATE, DELETE, etc.)."""
+    """Result of a non-SELECT query execution (INSERT, UPDATE, DELETE, etc.).
+
+    ``rows_affected`` is negative when the driver does not report a count.
+    """
 
     rows_affected: int
 
@@ -187,12 +205,15 @@ class QueryService:
         result: QueryResult | NonQueryResult
         if self._analyzer.classify(query) == QueryKind.RETURNS_ROWS:
             columns, rows, truncated = executor.execute_query(connection, query, max_rows)
-            result = QueryResult(
-                columns=columns,
-                rows=list(rows),
-                row_count=len(rows),
-                truncated=truncated,
-            )
+            if columns:
+                result = QueryResult(
+                    columns=columns,
+                    rows=list(rows),
+                    row_count=len(rows),
+                    truncated=truncated,
+                )
+            else:
+                result = NonQueryResult(rows_affected=-1)
         else:
             affected = executor.execute_non_query(connection, query)
             result = NonQueryResult(rows_affected=affected)

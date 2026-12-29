@@ -10,7 +10,7 @@ import threading
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
-from sqlit.domains.query.app.query_service import KeywordQueryAnalyzer, QueryKind
+from sqlit.domains.query.app.query_service import KeywordQueryAnalyzer, returns_rows
 
 if TYPE_CHECKING:
     from sqlit.domains.connections.domain.config import ConnectionConfig
@@ -117,12 +117,14 @@ class CancellableQuery:
                     pass
 
             # Execute query using adapter methods
-            if self.analyzer.classify(self.sql) == QueryKind.RETURNS_ROWS:
+            if returns_rows(self.sql, self.analyzer, getattr(self.provider, "dialect", None)):
                 columns, rows, truncated = self.provider.query_executor.execute_query(
                     self._connection,
                     self.sql,
                     max_rows,
                 )
+                if not columns:
+                    return NonQueryResult(rows_affected=-1)
                 return QueryResult(
                     columns=columns,
                     rows=rows,

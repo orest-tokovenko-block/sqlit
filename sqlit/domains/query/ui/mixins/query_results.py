@@ -367,17 +367,20 @@ class QueryResultsMixin:
 
     def _display_non_query_result(self: QueryMixinHost, affected: int, elapsed_ms: float) -> None:
         """Display non-query result (called on main thread)."""
+        from sqlit.domains.query.app.query_service import format_rows_affected
+
+        outcome = format_rows_affected(affected)
         self._pending_result_table_info = None
         self._last_result_columns = ["Result"]
-        self._last_result_rows = [(f"{affected} row(s) affected",)]
+        self._last_result_rows = [(outcome,)]
         self._last_result_row_count = 1
 
         # Switch to single result mode (in case we were showing stacked results)
         self._show_single_result_mode()
 
-        self._replace_results_table(["Result"], [(f"{affected} row(s) affected",)])
+        self._replace_results_table(["Result"], [(outcome,)])
         time_str = format_duration_ms(elapsed_ms)
-        self.notify(f"Query executed: {affected} row(s) affected in {time_str}")
+        self.notify(f"Query executed: {outcome} in {time_str}" if affected >= 0 else f"{outcome} in {time_str}")
 
     def _display_query_error(self: QueryMixinHost, error_message: str) -> None:
         """Display query error (called on main thread)."""

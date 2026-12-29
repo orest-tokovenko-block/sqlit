@@ -21,7 +21,7 @@ from typing import TYPE_CHECKING, Any
 from sqlit.domains.connections.providers.sqlite.adapter import SQLiteAdapter
 
 from .multi_statement import MultiStatementExecutor, MultiStatementResult
-from .query_service import KeywordQueryAnalyzer, NonQueryResult, QueryKind, QueryResult
+from .query_service import KeywordQueryAnalyzer, NonQueryResult, QueryResult, returns_rows
 
 if TYPE_CHECKING:
     from sqlit.domains.connections.domain.config import ConnectionConfig
@@ -301,10 +301,12 @@ class TransactionExecutor:
         self, conn: Any, sql: str, max_rows: int | None = None
     ) -> QueryResult | NonQueryResult:
         """Execute SQL on a specific connection."""
-        if self._analyzer and self._analyzer.classify(sql) == QueryKind.RETURNS_ROWS:
+        if self._analyzer and returns_rows(sql, self._analyzer, getattr(self.provider, "dialect", None)):
             columns, rows, truncated = self.provider.query_executor.execute_query(
                 conn, sql, max_rows
             )
+            if not columns:
+                return NonQueryResult(rows_affected=-1)
             return QueryResult(
                 columns=columns,
                 rows=rows,

@@ -173,6 +173,17 @@ class DatabricksAdapter(CursorBasedAdapter):
             token_store.clear()
             return sql_module.connect(**connect_args)
 
+    def classify_query(self, query: str) -> bool:
+        """Every statement returns a result set; the driver never reports row counts."""
+        return True
+
+    def execute_query(self, conn: Any, query: str, max_rows: int | None = None) -> tuple[list[str], list[tuple], bool]:
+        columns, rows, truncated = super().execute_query(conn, query, max_rows)
+        if columns == ["Result"] and not rows:
+            # The placeholder result of statements such as CREATE and USE
+            return [], [], False
+        return columns, rows, truncated
+
     def get_databases(self, conn: Any) -> list[str]:
         """List Unity Catalog catalogs."""
         with closing(conn.cursor()) as cursor:
