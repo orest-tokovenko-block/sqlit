@@ -150,3 +150,22 @@ def test_executor_without_ssh_connects_to_configured_host() -> None:
     config = ConnectionConfig.from_dict({"name": "direct", "db_type": "postgresql", "server": "db", "port": "5432"})
     TransactionExecutor(config, provider).execute("SELECT 1")
     assert _endpoints(provider) == [("db", "5432")]
+
+
+def test_password_command_is_resolved_before_connecting() -> None:
+    from types import SimpleNamespace
+    from unittest.mock import MagicMock, patch
+
+    from sqlit.domains.query.app.transaction import TransactionExecutor
+    from tests.helpers import ConnectionConfig
+
+    config = ConnectionConfig(name="t", db_type="mysql", server="host", username="u", password=None)
+    config.tcp_endpoint.password_command = "get-password"
+    connect = MagicMock()
+    provider = SimpleNamespace(connection_factory=SimpleNamespace(connect=connect), post_connect=MagicMock())
+
+    with patch("sqlit.domains.connections.domain.password_command.run_password_command", return_value="secret"):
+        TransactionExecutor(config=config, provider=provider)._connect()
+
+    assert connect.call_args.args[0].tcp_endpoint.password == "secret"
+    assert config.tcp_endpoint.password is None

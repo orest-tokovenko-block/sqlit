@@ -172,18 +172,24 @@ class TransactionExecutor:
 
     def _connect(self) -> Any:
         """Open a connection with SQLite transaction control or SSH routing as needed."""
+        from sqlit.core.connection_manager import resolve_dynamic_credentials
+        from sqlit.domains.connections.providers.metadata import is_file_based
+
         factory = self.provider.connection_factory
         is_sqlite = isinstance(factory, SQLiteAdapter)
         connect_config = self.config
         if not is_sqlite:
+            config = self.config
+            if not is_file_based(config.db_type):
+                config = connect_config = resolve_dynamic_credentials(config)
             tunnel = self.tunnel or self._created_tunnel
-            if tunnel is None and self.config.tunnel and self.config.tunnel.enabled:
+            if tunnel is None and config.tunnel and config.tunnel.enabled:
                 from sqlit.domains.connections.app.tunnel import create_ssh_tunnel
 
-                self._created_tunnel, _host, _port = create_ssh_tunnel(self.config)
+                self._created_tunnel, _host, _port = create_ssh_tunnel(config)
                 tunnel = self._created_tunnel
             if tunnel is not None:
-                connect_config = self.config.with_endpoint(host="127.0.0.1", port=str(tunnel.local_bind_port))
+                connect_config = config.with_endpoint(host="127.0.0.1", port=str(tunnel.local_bind_port))
         conn = factory.connect(connect_config)
         if is_sqlite:
             # SQLite autocommits outside explicit transactions.
