@@ -446,7 +446,9 @@ class TestCursorPositionAfterFilterAccept:
         matched_label = host._tree_filter_matches[0].data.get_label_text()
         assert matched_label == "test-server"
 
-        # Accept (this closes the filter and restores the tree from snapshot)
+        # The first accept ends typing; the second closes the filter and
+        # restores the tree from the snapshot.
+        TreeFilterMixin.action_tree_filter_accept(host)  # type: ignore[arg-type]
         TreeFilterMixin.action_tree_filter_accept(host)  # type: ignore[arg-type]
 
         cursor = host.object_tree.selected_node

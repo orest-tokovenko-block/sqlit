@@ -34,7 +34,7 @@ def _connection_name_of(node) -> str | None:
 @pytest.mark.asyncio
 async def test_filter_accept_lands_cursor_on_matched_connection():
     """Repro of the issue the user demonstrated: after `/` then typing a
-    substring and pressing Enter, the explorer cursor should be on the
+    substring and pressing Enter twice, the explorer cursor should be on the
     matched connection — not on the top node."""
     connections = [
         create_test_connection("alpha", "sqlite"),
@@ -68,7 +68,7 @@ async def test_filter_accept_lands_cursor_on_matched_connection():
             f"got {len(app._tree_filter_matches)}"
         )
 
-        await pilot.press("enter")
+        await pilot.press("enter", "enter")
         await pilot.pause()
 
         cursor = app.object_tree.cursor_node
@@ -112,7 +112,7 @@ async def test_filter_accept_activates_arrow_highlighted_match():
         await pilot.pause()
         assert _connection_name_of(app.object_tree.cursor_node) == "warehouse-c"
 
-        await pilot.press("enter")
+        await pilot.press("enter", "enter")
         await pilot.pause()
 
         assert _connection_name_of(app.object_tree.cursor_node) == "warehouse-c"
@@ -138,7 +138,7 @@ async def test_filter_accept_centers_selected_node():
             await pilot.press(ch)
             await pilot.pause()
 
-        await pilot.press("enter")
+        await pilot.press("enter", "enter")
         await pilot.pause()
 
         tree = app.object_tree
@@ -182,7 +182,7 @@ async def test_filter_moves_cursor_to_first_nested_match():
         await pilot.pause()
         assert app.object_tree.cursor_node.label.plain == "orders_2023"
 
-        await pilot.press("enter")
+        await pilot.press("enter", "enter")
         await pilot.pause()
         assert app.object_tree.cursor_node.label.plain == "orders_2023"
 
@@ -203,6 +203,79 @@ async def test_filter_accept_activates_arrow_highlighted_nested_match():
         await pilot.pause()
         assert app.object_tree.cursor_node.label.plain == "orders_2025"
 
-        await pilot.press("enter")
+        await pilot.press("enter", "enter")
         await pilot.pause()
         assert app.object_tree.cursor_node.label.plain == "orders_2025"
+
+
+@pytest.mark.asyncio
+async def test_enter_keeps_matches_open_for_browsing():
+    """Like Vim: Enter ends typing, n/N and j/k step through matches, Enter opens one."""
+    app = SSMSTUI(services=_nested_table_services())
+
+    async with app.run_test(size=(120, 40)) as pilot:
+        await pilot.pause()
+        app.action_focus_explorer()
+        _add_tables_under_first_connection(app, ["customers", "orders_n1", "orders_n2", "orders_n3"])
+        await pilot.pause()
+        activated = []
+        app._activate_tree_node = lambda node: activated.append(node.label.plain)
+
+        async def press(*keys: str) -> str:
+            for key in keys:
+                await pilot.press(key)
+                await pilot.pause()
+            return app.object_tree.cursor_node.label.plain
+
+        # While typing, n and j are still text.
+        await press("slash", *"orders_n")
+        assert app._tree_filter_text == "orders_n"
+
+        assert await press("enter") == "orders_n1"
+        assert app._tree_filter_visible
+        assert activated == []
+
+        assert await press("n") == "orders_n2"
+        assert await press("j") == "orders_n3"
+        assert await press("n") == "orders_n1"
+        assert await press("N") == "orders_n3"
+        assert await press("k") == "orders_n2"
+        # Stepping continues from wherever the arrow keys left the cursor.
+        assert await press("up", "n") == "orders_n2"
+        assert app._tree_filter_text == "orders_n"
+
+        assert await press("enter") == "orders_n2"
+        assert not app._tree_filter_visible
+        assert activated == ["orders_n2"]
+
+
+@pytest.mark.asyncio
+async def test_searching_again_from_results_covers_the_whole_tree():
+    app = SSMSTUI(services=_nested_table_services())
+
+    async with app.run_test(size=(120, 40)) as pilot:
+        await pilot.pause()
+        app.action_focus_explorer()
+        _add_tables_under_first_connection(app, ["customers", "orders"])
+        await pilot.pause()
+
+        await pilot.press("slash", *"orders", "enter", "slash", *"cust")
+        await pilot.pause()
+        assert app.object_tree.cursor_node.label.plain == "customers"
+
+        await pilot.press("escape")
+        await pilot.pause()
+        tables = app.object_tree.root.children[0].children[-1]
+        assert [child.label.plain for child in tables.children] == ["customers", "orders"]
+
+
+@pytest.mark.asyncio
+async def test_enter_without_matches_closes_the_filter():
+    app = SSMSTUI(services=_nested_table_services())
+
+    async with app.run_test(size=(120, 40)) as pilot:
+        await pilot.pause()
+        app.action_focus_explorer()
+        await pilot.press("slash", *"zzz", "enter")
+        await pilot.pause()
+        assert not app._tree_filter_visible

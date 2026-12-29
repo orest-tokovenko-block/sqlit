@@ -361,6 +361,8 @@ class UIStateMachine:
         s.binding(k("results_filter", "/"), "Open filter (Explorer/Results)")
         s.binding(k("results_filter_accept", "<enter>"), "Apply filter")
         s.binding(k("results_filter_close", "<esc>"), "Close filter")
+        s.binding("n/N", "Next/previous match (Explorer, after <enter>)")
+        s.binding(k("tree_filter_accept", "<enter>"), "Open match (Explorer, after <enter>)")
         s.binding("~prefix", "Fuzzy match mode")
         sections.append(s)
 

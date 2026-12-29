@@ -60,6 +60,9 @@ class ExplorerActionsProtocol(Protocol):
     def action_tree_filter_prev(self) -> None:
         ...
 
+    def _step_filter_match(self, step: int) -> None:
+        ...
+
     def _update_tree_filter(self) -> None:
         ...
 
@@ -70,6 +73,9 @@ class ExplorerActionsProtocol(Protocol):
         ...
 
     def _restore_tree_labels(self) -> None:
+        ...
+
+    def _restore_tree_from_snapshot(self) -> None:
         ...
 
     def _show_all_tree_nodes(self) -> None:

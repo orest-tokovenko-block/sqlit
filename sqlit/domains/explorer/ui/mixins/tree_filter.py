@@ -92,6 +92,11 @@ class TreeFilterMixin:
         if not self.object_tree.has_focus:
             self.object_tree.focus()
 
+        # Searching again from the results starts from the full tree, not the
+        # filtered one.
+        self._restore_tree_labels()
+        self._restore_tree_from_snapshot()
+
         self._tree_filter_visible = True
         self._tree_filter_text = ""
         self._tree_filter_query = ""
@@ -125,7 +130,12 @@ class TreeFilterMixin:
         self._update_footer_bindings()
 
     def action_tree_filter_accept(self: TreeFilterMixinHost) -> None:
-        """Accept current filter selection, close filter, and activate the node."""
+        """Finish typing and browse the matches, or open the highlighted one."""
+        if self._tree_filter_typing and self._tree_filter_matches:
+            self._tree_filter_typing = False
+            self._update_footer_bindings()
+            return
+
         # Remember the highlighted node's *data* (not the node reference)
         # before closing. Closing the filter rebuilds the tree from the
         # snapshot taken at filter-open time, which replaces every node
@@ -175,20 +185,21 @@ class TreeFilterMixin:
 
     def action_tree_filter_next(self: TreeFilterMixinHost) -> None:
         """Move to next filter match."""
-        if not self._tree_filter_matches:
-            return
-        self._tree_filter_match_index = (self._tree_filter_match_index + 1) % len(
-            self._tree_filter_matches
-        )
-        self._jump_to_current_match()
+        self._step_filter_match(1)
 
     def action_tree_filter_prev(self: TreeFilterMixinHost) -> None:
         """Move to previous filter match."""
-        if not self._tree_filter_matches:
+        self._step_filter_match(-1)
+
+    def _step_filter_match(self: TreeFilterMixinHost, step: int) -> None:
+        """Move from the highlighted match, which the arrow keys may have changed."""
+        matches = self._tree_filter_matches
+        if not matches:
             return
-        self._tree_filter_match_index = (self._tree_filter_match_index - 1) % len(
-            self._tree_filter_matches
-        )
+        cursor_node = self.object_tree.cursor_node
+        if cursor_node in matches:
+            self._tree_filter_match_index = matches.index(cursor_node)
+        self._tree_filter_match_index = (self._tree_filter_match_index + step) % len(matches)
         self._jump_to_current_match()
 
     def _jump_to_current_match(self: TreeFilterMixinHost) -> None:
