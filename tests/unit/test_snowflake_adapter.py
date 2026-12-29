@@ -99,7 +99,7 @@ class TestSnowflakeAdapter:
 
             dbs = adapter.get_databases(mock_conn)
 
-            mock_cursor.execute.assert_called_with("SHOW DATABASES")
+            mock_cursor.execute.assert_called_with("SHOW DATABASES LIMIT 10000")
             assert dbs == ["DB1", "DB2"]
 
     def test_get_tables(self):
@@ -182,3 +182,50 @@ class TestSnowflakeAdapter:
 
             query = adapter.build_select_query("MY_TABLE", 10, schema="MYSCHEMA")
             assert query == 'SELECT * FROM "MYSCHEMA"."MY_TABLE" LIMIT 10'
+
+
+class TestSnowflakeDatabasePaging:
+    """SHOW DATABASES fails outright above 10,000 rows, so it is read in pages."""
+
+    @staticmethod
+    def _get_databases(names, page_size=3):
+        from sqlit.domains.connections.providers.snowflake import adapter as module
+
+        statements = []
+
+        class Cursor:
+            def execute(self, sql):
+                statements.append(sql)
+                start = 0
+                if " FROM '" in sql:
+                    last = sql.split(" FROM '", 1)[1][:-1].replace("''", "'").replace("\\\\", "\\")
+                    start = names.index(last) + 1
+                self.rows = [(None, name) for name in names[start : start + page_size]]
+
+            def fetchall(self):
+                return self.rows
+
+        with patch.object(module, "_SHOW_PAGE_SIZE", page_size):
+            result = module.SnowflakeAdapter().get_databases(MagicMock(cursor=Cursor))
+        return result, statements
+
+    def test_single_page(self):
+        result, statements = self._get_databases(["A", "B"])
+        assert result == ["A", "B"]
+        assert statements == ["SHOW DATABASES LIMIT 3"]
+
+    def test_multiple_pages(self):
+        names = ["A", "B", "C", "D", "E"]
+        result, statements = self._get_databases(names)
+        assert result == names
+        assert statements == ["SHOW DATABASES LIMIT 3", "SHOW DATABASES LIMIT 3 FROM 'C'"]
+
+    def test_exactly_full_page_and_no_databases(self):
+        assert self._get_databases(["A", "B", "C"])[0] == ["A", "B", "C"]
+        assert self._get_databases([])[0] == []
+
+    def test_page_boundary_name_is_escaped(self):
+        names = ["A", "B", "it's\\odd", "z"]
+        result, statements = self._get_databases(names)
+        assert result == names
+        assert statements[1] == "SHOW DATABASES LIMIT 3 FROM 'it''s\\\\odd'"

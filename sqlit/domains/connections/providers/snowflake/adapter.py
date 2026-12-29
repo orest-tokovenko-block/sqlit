@@ -18,6 +18,10 @@ if TYPE_CHECKING:
     from sqlit.domains.connections.domain.config import ConnectionConfig
 
 
+# Snowflake rejects SHOW commands that would return more rows than this
+_SHOW_PAGE_SIZE = 10_000
+
+
 class SnowflakeAdapter(CursorBasedAdapter):
     """Adapter for Snowflake."""
 
@@ -113,8 +117,18 @@ class SnowflakeAdapter(CursorBasedAdapter):
     def get_databases(self, conn: Any) -> list[str]:
         """Get list of databases."""
         cursor = conn.cursor()
-        cursor.execute("SHOW DATABASES")
-        return [row[1] for row in cursor.fetchall()] # row[1] is 'name' in SHOW DATABASES output
+        names: list[str] = []
+        while True:
+            sql = f"SHOW DATABASES LIMIT {_SHOW_PAGE_SIZE}"
+            if names:
+                # Results are ordered by name and FROM excludes the given name.
+                last_name = names[-1].replace("\\", "\\\\").replace("'", "''")
+                sql += f" FROM '{last_name}'"
+            cursor.execute(sql)
+            page = [row[1] for row in cursor.fetchall()]  # row[1] is 'name' in SHOW DATABASES output
+            names.extend(page)
+            if len(page) < _SHOW_PAGE_SIZE:
+                return names
 
     def get_tables(self, conn: Any, database: str | None = None) -> list[TableInfo]:
         """Get list of tables."""
