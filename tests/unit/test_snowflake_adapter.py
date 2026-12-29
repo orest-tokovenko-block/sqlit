@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from unittest.mock import MagicMock, patch
 
+import pytest
+
 from tests.helpers import ConnectionConfig
 
 
@@ -229,3 +231,23 @@ class TestSnowflakeDatabasePaging:
         result, statements = self._get_databases(names)
         assert result == names
         assert statements[1] == "SHOW DATABASES LIMIT 3 FROM 'it''s\\\\odd'"
+
+
+@pytest.mark.parametrize(
+    ("sql", "expected"),
+    [
+        ("LIST @my_stage", True),
+        ("CALL my_procedure()", True),
+        ("EXECUTE IMMEDIATE $$ BEGIN RETURN 1; END; $$", True),
+        ("ALTER SESSION SET QUERY_TAG = 'x'", True),
+        ("SELECT 1", True),
+        ("INSERT INTO t VALUES (1)", False),
+        ("-- note\nupdate t set a = 1", False),
+        ("DELETE FROM t", False),
+        ("MERGE INTO t USING s ON t.id = s.id WHEN MATCHED THEN DELETE", False),
+    ],
+)
+def test_statements_show_their_result_except_dml(sql, expected):
+    from sqlit.domains.connections.providers.snowflake.adapter import SnowflakeAdapter
+
+    assert SnowflakeAdapter().classify_query(sql) is expected

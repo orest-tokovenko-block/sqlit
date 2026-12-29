@@ -12,6 +12,7 @@ from sqlit.domains.connections.providers.adapters.base import (
     SequenceInfo,
     TableInfo,
     TriggerInfo,
+    _first_keyword,
 )
 
 if TYPE_CHECKING:
@@ -113,6 +114,10 @@ class SnowflakeAdapter(CursorBasedAdapter):
         connect_args.update(config.extra_options)
 
         return sf.connect(**connect_args)
+
+    def classify_query(self, query: str) -> bool:
+        """Every statement returns a result set; for DML the row count says it better."""
+        return _first_keyword(query) not in {"INSERT", "UPDATE", "DELETE", "MERGE"}
 
     def get_databases(self, conn: Any) -> list[str]:
         """Get list of databases."""
