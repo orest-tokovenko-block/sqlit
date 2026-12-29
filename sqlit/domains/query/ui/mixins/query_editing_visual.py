@@ -159,6 +159,17 @@ class QueryEditingVisualMixin:
         """Uppercase the selection (U), in either visual mode."""
         self._replace_visual_selection(str.upper)
 
+    def action_visual_paste(self: QueryMixinHost) -> None:
+        """Replace the selection with the clipboard (p), in either visual mode."""
+        from sqlit.core.vim import VimMode
+
+        clipboard = self._get_clipboard_text()
+        if self.vim_mode == VimMode.VISUAL_LINE:
+            # Lines copied in other programs end with a newline; the selection doesn't include one.
+            clipboard = clipboard.removesuffix("\n")
+        if clipboard:
+            self._replace_visual_selection(lambda _: clipboard)
+
     def _replace_visual_selection(self: QueryMixinHost, transform: Callable[[str], str]) -> None:
         """Replace the selection with its transformed text and return to normal mode."""
         from sqlit.core.vim import VimMode

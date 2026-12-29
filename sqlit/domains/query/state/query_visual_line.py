@@ -52,6 +52,7 @@ class QueryVisualLineModeState(State):
         )
         self.allows("visual_lowercase", help="Lowercase selection")
         self.allows("visual_uppercase", help="Uppercase selection")
+        self.allows("visual_paste", help="Replace selection with clipboard")
         self.allows("visual_select_inner", help="Select inside text object")
         self.allows("visual_select_around", help="Select around text object")
         # Vertical cursor movement

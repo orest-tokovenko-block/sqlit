@@ -576,3 +576,28 @@ class TestVisualCaseAndTextObjects:
         result = await self._press((0, 0), "v", "l", "i", "escape")
         assert result.mode == VimMode.VISUAL
         assert result.selected == "se"
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("clipboard", "keys", "expected"),
+        [
+            ("INSERT", ("v", "l", "l", "l", "l", "l", "p"), TWO_QUERIES.replace("select a", "INSERT a")),
+            ("X", ("v", "p", "w", "v", "P"), TWO_QUERIES.replace("select a", "Xelect X")),
+            ("one\ntwo\n", ("V", "j", "p"), TWO_QUERIES.replace("select a\nfrom foo", "one\ntwo")),
+            ("INSERT", ("v", "l", "l", "p", "u"), TWO_QUERIES),
+        ],
+        ids=["charwise", "same-clipboard-twice", "lines", "one-undo-step"],
+    )
+    async def test_paste_replaces_selection(
+        self, monkeypatch: pytest.MonkeyPatch, clipboard: str, keys: tuple[str, ...], expected: str
+    ) -> None:
+        monkeypatch.setattr("sqlit.shared.ui.clipboard.get_system_clipboard_text", lambda: clipboard)
+        result = await self._press((0, 0), *keys)
+        assert result.text == expected
+        assert result.mode == VimMode.NORMAL
+
+    @pytest.mark.asyncio
+    async def test_paste_with_empty_clipboard_keeps_text(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr("sqlit.shared.ui.clipboard.get_system_clipboard_text", lambda: "")
+        result = await self._press((0, 0), "v", "l", "p")
+        assert result.text == TWO_QUERIES
