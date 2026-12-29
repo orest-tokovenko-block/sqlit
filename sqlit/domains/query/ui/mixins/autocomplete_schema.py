@@ -5,11 +5,16 @@ from __future__ import annotations
 from typing import Any, cast
 
 from sqlit.domains.connections.providers.model import ProcedureInspector
-from sqlit.domains.query.completion import extract_table_refs
+from sqlit.domains.query.completion import extract_leading_qualifiers, extract_table_refs
 from sqlit.shared.ui.protocols import AutocompleteMixinHost
 from sqlit.shared.ui.spinner import Spinner
 
 SCHEMA_PROCESS_BATCH_SIZE = 200
+
+# With no active database, servers with more databases than this are not indexed
+# up front: that is several metadata queries per database on one connection.
+# Their databases are indexed when a query first references them.
+MAX_EAGER_INDEX_DATABASES = 20
 
 
 def _dedupe_routines(routines: list[Any]) -> list[Any]:
@@ -49,6 +54,11 @@ class AutocompleteSchemaMixin:
     _schema_completed_jobs: int = 0
     _schema_scheduler: Any | None = None
     _schema_process_token: int = 0
+    # Lowercase name -> name, for every database on the server
+    _database_names: dict[str, str] = {}
+    _database_names_connection: Any | None = None
+    _databases_indexed: set[str] = set()
+    _databases_loading: set[str] = set()
 
     def _run_db_call(self: AutocompleteMixinHost, fn: Any, *args: Any, **kwargs: Any) -> Any:
         session = getattr(self, "_session", None)
@@ -130,9 +140,16 @@ class AutocompleteSchemaMixin:
         """Handle column load completion for autocomplete on main thread."""
         self._columns_loading.discard(table_name)
         self._schema_cache["columns"][table_name] = column_names
-        self._schema_cache["columns"][actual_table_name.lower()] = column_names
+        # The bare name may belong to a same-named table in another database.
+        bare_name = actual_table_name.lower()
+        metadata = self._table_metadata.get(table_name)
+        if self._table_metadata.get(bare_name, metadata) == metadata:
+            self._schema_cache["columns"][bare_name] = column_names
 
-        # Refresh autocomplete if visible (replaces "Loading..." with actual columns)
+        self._refresh_visible_autocomplete()
+
+    def _refresh_visible_autocomplete(self: AutocompleteMixinHost) -> None:
+        """Recompute open suggestions, replacing "Loading..." once data arrives."""
         if self._autocomplete_visible:
             text = self.query_input.text
             cursor_loc = self.query_input.cursor_location
@@ -177,7 +194,7 @@ class AutocompleteSchemaMixin:
         loading: set[str] = getattr(self, "_columns_loading", set())
 
         for ref in table_refs:
-            table_key = ref.name.lower()
+            table_key = self._get_table_key(ref)
             if table_key in columns_cache or table_key in loading:
                 continue
             if table_key in self._table_metadata:
@@ -199,7 +216,7 @@ class AutocompleteSchemaMixin:
         loading: set[str] = getattr(self, "_columns_loading", set())
 
         for ref in table_refs:
-            table_key = ref.name.lower()
+            table_key = self._get_table_key(ref)
             # Skip if already loaded or currently loading
             if table_key in columns_cache or table_key in loading:
                 continue
@@ -232,6 +249,10 @@ class AutocompleteSchemaMixin:
         self._table_metadata = {}
         self._columns_loading = set()  # Clear any in-progress column loads
         self._db_object_cache = {}  # Clear shared object cache
+        self._databases_indexed = set()
+        self._databases_loading = set()
+        if self._database_names_connection is not self.current_connection:
+            self._database_names = {}
         self._schema_process_token = getattr(self, "_schema_process_token", 0) + 1
 
         # Start schema indexing spinner
@@ -264,23 +285,104 @@ class AutocompleteSchemaMixin:
             if db:
                 # Single database specified - load immediately
                 self._on_databases_loaded([db])
+                if caps.supports_cross_database_queries and not self._database_names:
+                    self._load_database_names(connection, index_all=False)
             elif caps.supports_cross_database_queries:
-                # Need to fetch database list - offload to thread
-                def work() -> None:
-                    try:
-                        all_dbs = self._run_db_call(inspector.get_databases, connection)
-                        system_dbs = {s.lower() for s in caps.system_databases}
-                        databases = [d for d in all_dbs if d.lower() not in system_dbs]
-                        self.call_from_thread(self._on_databases_loaded, databases)
-                    except Exception as e:
-                        self.call_from_thread(self._on_databases_error, e)
-
-                self.run_worker(work, thread=True, name="get-databases")
+                self._load_database_names(connection, index_all=True)
             else:
                 self._stop_schema_spinner()
         else:
             # No multiple databases - just proceed with None
             self._on_databases_loaded([None])
+
+    def _load_database_names(self: AutocompleteMixinHost, connection: Any, *, index_all: bool) -> None:
+        """Fetch the server's database names, then index them if there are few enough."""
+        provider = self.current_provider
+        if not provider:
+            return
+        inspector = provider.schema_inspector
+        system_dbs = {name.lower() for name in provider.capabilities.system_databases}
+        token = self._schema_process_token
+
+        def on_loaded(names: list[str]) -> None:
+            if connection is not self.current_connection:
+                return
+            self._database_names = {name.lower(): name for name in names}
+            self._database_names_connection = connection
+            if index_all and token == self._schema_process_token:
+                databases = [name for name in names if name.lower() not in system_dbs]
+                if len(databases) <= MAX_EAGER_INDEX_DATABASES:
+                    self._on_databases_loaded(databases)
+                else:
+                    self._stop_schema_spinner()
+            self._index_referenced_databases(self.query_input.text)
+
+        def on_error(error: Exception) -> None:
+            if index_all:
+                self._on_databases_error(error)
+            else:
+                self.log.error(f"Error getting databases: {error}")
+
+        def work() -> None:
+            try:
+                names = self._run_db_call(inspector.get_databases, connection)
+            except Exception as e:
+                self.call_from_thread(on_error, e)
+                return
+            self.call_from_thread(on_loaded, names)
+
+        self.run_worker(work, thread=True, name="get-databases")
+
+    def _index_referenced_databases(self: AutocompleteMixinHost, text: str) -> None:
+        """Index every known database that the query names as a qualifier."""
+        if not self._database_names:
+            return
+        for name in extract_leading_qualifiers(text):
+            database = self._database_names.get(name.lower())
+            if database and database not in self._databases_indexed:
+                self._index_database(database)
+
+    def _index_database(self: AutocompleteMixinHost, database: str) -> None:
+        """Load one database's tables and views without changing the active database.
+
+        They are only offered after a "database." qualifier, so they stay out of
+        the flat table list used for the active database.
+        """
+        provider = self.current_provider
+        connection = self.current_connection
+        if not provider or not connection:
+            return
+        inspector = provider.schema_inspector
+        token = self._schema_process_token
+        self._databases_indexed.add(database)
+        self._databases_loading.add(database)
+
+        def on_loaded(
+            objects: dict[str, list[tuple[str, str]]],
+            metadata: dict[str, tuple[str, str, str | None]],
+        ) -> None:
+            if token != self._schema_process_token:
+                return
+            self._databases_loading.discard(database)
+            self._db_object_cache.setdefault(database, {}).update(objects)
+            self._table_metadata.update(metadata)
+            self._refresh_visible_autocomplete()
+
+        def work() -> None:
+            objects: dict[str, list[tuple[str, str]]] = {}
+            for kind, load in (("tables", inspector.get_tables), ("views", inspector.get_views)):
+                try:
+                    objects[kind] = self._run_db_call(load, connection, database)
+                except Exception as error:
+                    self.log.error(f"Error loading {kind} for {database}: {error}")
+            metadata: dict[str, tuple[str, str, str | None]] = {
+                ".".join(part for part in (database, schema, name) if part).lower(): (schema, name, database)
+                for items in objects.values()
+                for schema, name in items
+            }
+            self.call_from_thread(on_loaded, objects, metadata)
+
+        self.run_worker(work, thread=True, name=f"index-database-{database}")
 
     def _load_schema_via_idle_scheduler(self: AutocompleteMixinHost, scheduler: Any) -> None:
         """Load schema using idle scheduler for smoother UI."""
@@ -347,6 +449,7 @@ class AutocompleteSchemaMixin:
         caps = provider.capabilities
 
         self._schema_pending_dbs = databases
+        self._databases_indexed.update(db for db in databases if db)
         self._schema_total_jobs = len(databases) * 3  # tables, views, procedures per db
         supports_procedures = caps.supports_stored_procedures and isinstance(provider.schema_inspector, ProcedureInspector)
 
@@ -437,6 +540,9 @@ class AutocompleteSchemaMixin:
                     ]
                     if database:
                         metadata.append((f"{database}.{table_name}".lower(), (schema_name, table_name, database)))
+                        if schema_name:
+                            path = f"{database}.{schema_name}.{table_name}".lower()
+                            metadata.append((path, (schema_name, table_name, database)))
                         if not single_db:
                             metadata.append((full_name.lower(), (schema_name, table_name, database)))
 
@@ -520,6 +626,9 @@ class AutocompleteSchemaMixin:
                     ]
                     if database:
                         metadata.append((f"{database}.{view_name}".lower(), (schema_name, view_name, database)))
+                        if schema_name:
+                            path = f"{database}.{schema_name}.{view_name}".lower()
+                            metadata.append((path, (schema_name, view_name, database)))
                         if not single_db:
                             metadata.append((full_name.lower(), (schema_name, view_name, database)))
 

@@ -436,6 +436,7 @@ class TreeMixin(TreeSchemaMixin, TreeLabelMixin):
             self._schema_cache["procedures"] = []
         if hasattr(self, "_db_object_cache"):
             self._db_object_cache = {}
+        self._database_names_connection = None
         if hasattr(self, "_loading_nodes"):
             self._loading_nodes.clear()
         self._schema_service = None

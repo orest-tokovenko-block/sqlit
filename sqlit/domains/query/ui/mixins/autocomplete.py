@@ -10,7 +10,7 @@ from sqlit.shared.ui.protocols import AutocompleteMixinHost
 from sqlit.shared.ui.spinner import Spinner
 
 from .autocomplete_schema import AutocompleteSchemaMixin
-from .autocomplete_suggestions import AutocompleteSuggestionsMixin
+from .autocomplete_suggestions import LOADING_PLACEHOLDER, AutocompleteSuggestionsMixin
 
 
 class AutocompleteMixin(AutocompleteSchemaMixin, AutocompleteSuggestionsMixin):
@@ -38,6 +38,8 @@ class AutocompleteMixin(AutocompleteSchemaMixin, AutocompleteSuggestionsMixin):
             return
 
         dropdown = self.autocomplete_dropdown
+        if suggestions == [LOADING_PLACEHOLDER]:
+            filter_text = ""
         dropdown.set_items(suggestions, filter_text)
 
         cursor_loc = self.query_input.cursor_location
@@ -58,7 +60,7 @@ class AutocompleteMixin(AutocompleteSchemaMixin, AutocompleteSuggestionsMixin):
         """Apply the selected autocomplete suggestion."""
         selected = self.autocomplete_dropdown.get_selected()
 
-        if not selected:
+        if not selected or selected == LOADING_PLACEHOLDER:
             self._hide_autocomplete()
             return
 
@@ -182,6 +184,8 @@ class AutocompleteMixin(AutocompleteSchemaMixin, AutocompleteSuggestionsMixin):
 
         # Get current word for display purposes
         current_word = self._get_current_word(text, cursor_pos)
+
+        self._index_referenced_databases(text)
 
         # Get suggestions using the SQL completion engine
         suggestions = self._get_autocomplete_suggestions(text, cursor_pos)

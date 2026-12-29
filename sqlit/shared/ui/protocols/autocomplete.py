@@ -26,6 +26,11 @@ class SchemaCacheStateProtocol(Protocol):
     _schema_completed_jobs: int
     _schema_scheduler: Any
     _db_object_cache: dict[str, dict[str, list[Any]]]
+    _database_names: dict[str, str]
+    _database_names_connection: Any | None
+    _databases_indexed: set[str]
+    _databases_loading: set[str]
+    _schema_process_token: int
 
 
 class AutocompleteStateProtocol(Protocol):
@@ -110,6 +115,21 @@ class AutocompleteActionsProtocol(Protocol):
     def _update_schema_cache(
         self, schema_cache: dict[str, Any], table_metadata: dict[str, tuple[str, str, str | None]] | None = None
     ) -> None:
+        ...
+
+    def _load_database_names(self, connection: Any, *, index_all: bool) -> None:
+        ...
+
+    def _index_referenced_databases(self, text: str) -> None:
+        ...
+
+    def _index_database(self, database: str) -> None:
+        ...
+
+    def _refresh_visible_autocomplete(self) -> None:
+        ...
+
+    def _get_table_key(self, ref: Any) -> str:
         ...
 
     def _on_databases_loaded(self, databases: list[Any]) -> None:
