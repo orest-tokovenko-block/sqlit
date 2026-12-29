@@ -43,6 +43,7 @@ DARK_THEMES = {
     "everforest": "Everforest",
     "kanagawa": "Kanagawa",
     "matte-black": "Matte Black",
+    "github-dark-dimmed": "GitHub Dark Dimmed",
     "ristretto": "Ristretto",
     "osaka-jade": "Osaka Jade",
     "vesper": "Vesper",
