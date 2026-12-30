@@ -55,7 +55,7 @@ class ResultsFilterMixin:
             return 200
 
     def action_results_filter(self: ResultsFilterMixinHost) -> None:
-        """Open the results filter."""
+        """Open the results filter, always over every row of the result."""
         self._results_filter_stacked = False
         self._results_filter_target_section = None
         self._results_filter_target_table = None
@@ -72,7 +72,8 @@ class ResultsFilterMixin:
                 self.notify("No results to filter", severity="warning")
                 return
             columns = list(getattr(section, "result_columns", []))
-            rows = list(getattr(section, "result_rows", []))
+            unfiltered = table.unfiltered_rows
+            rows = unfiltered or list(getattr(section, "result_rows", []))
             if not columns or not rows:
                 self.notify("No results to filter", severity="warning")
                 return
@@ -90,14 +91,19 @@ class ResultsFilterMixin:
                 pass
         else:
             # Check if there are results to filter
-            if not self._last_result_rows:
+            unfiltered = self.results_table.unfiltered_rows
+            rows = unfiltered or list(self._last_result_rows)
+            if not rows:
                 self.notify("No results to filter", severity="warning")
                 return
             self._results_filter_original_columns = list(self._last_result_columns)
-            self._results_filter_original_rows = list(self._last_result_rows)
+            self._results_filter_original_rows = rows
             # Initially all rows match (no filter applied)
-            self._results_filter_matching_rows = list(self._last_result_rows)
-            self._prime_results_filter_cache(self._last_result_rows)
+            self._results_filter_matching_rows = list(rows)
+            self._prime_results_filter_cache(rows)
+
+        if unfiltered:
+            self._restore_results_table()
 
         self._results_filter_visible = True
         self._results_filter_text = ""
@@ -134,6 +140,15 @@ class ResultsFilterMixin:
 
     def action_results_filter_accept(self: ResultsFilterMixinHost) -> None:
         """Accept current filter selection and close, keeping filtered view."""
+        if self._results_filter_debounce_timer:
+            # Enter came before the last keystrokes were applied.
+            self._results_filter_debounce_timer.stop()
+            self._do_debounced_filter_update()
+
+        table = self._results_filter_target_table
+        if self._results_filter_text and table is not None:
+            table.unfiltered_rows = self._results_filter_original_rows
+
         self._results_filter_visible = False
         self._results_filter_text = ""
         self._results_filter_row_texts = []
@@ -152,6 +167,11 @@ class ResultsFilterMixin:
         self._results_filter_stacked = False
         self._results_filter_target_section = None
         self._results_filter_target_table = None
+
+    def action_results_filter_clear(self: ResultsFilterMixinHost) -> None:
+        """Show every row again after a filter was accepted."""
+        self.action_results_filter()
+        self.action_results_filter_accept()
 
     def action_results_filter_next(self: ResultsFilterMixinHost) -> None:
         """Move to next filter match."""
@@ -466,7 +486,7 @@ class ResultsFilterMixin:
         if self._results_filter_stacked:
             self._replace_results_section_table(columns, rows, escape=False)
         else:
-            self._replace_results_table_raw(columns, rows)
+            self._results_filter_target_table = self._replace_results_table_raw(columns, rows)
 
     def _replace_results_table_for_filter(
         self: ResultsFilterMixinHost, columns: list[str], rows: list[tuple]

@@ -346,6 +346,7 @@ class UIStateMachine:
         s.binding(k("edit_cell", "u"), "Generate UPDATE statement")
         s.binding(k("delete_row", "d"), "Generate DELETE statement")
         s.binding(k("results_filter", "/"), "Filter rows")
+        s.binding(k("results_filter_clear", "<esc>"), "Show all rows (after filtering)")
         s.binding(k("clear_results", "x"), "Clear results")
         s.binding(k("next_result_section", "<tab>"), "Next result set")
         s.binding(k("prev_result_section", "<s-tab>"), "Previous result set")

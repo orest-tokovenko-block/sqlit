@@ -520,6 +520,7 @@ class DefaultKeymapProvider(KeymapProvider):
             ActionKeyDef("y", "results_yank_leader_key", "results"),
             ActionKeyDef("x", "clear_results", "results"),
             ActionKeyDef("slash", "results_filter", "results"),
+            ActionKeyDef("escape", "results_filter_clear", "results"),
             ActionKeyDef("h", "results_cursor_left", "results"),
             ActionKeyDef("j", "results_cursor_down", "results"),
             ActionKeyDef("k", "results_cursor_up", "results"),

@@ -64,6 +64,9 @@ class SqlitDataTable(FastDataTable):
     # Track if a manual tooltip is being shown (via 'v' key)
     _manual_tooltip_active: bool = False
 
+    # Every row of the result while an accepted filter shows only some of them.
+    unfiltered_rows: list[tuple[Any, ...]] | None = None
+
     def __init__(self, *, data: Any | None = None, **kwargs: Any) -> None:
         super().__init__(data=_stringify_uuid_data(data), **kwargs)
 

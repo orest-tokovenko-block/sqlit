@@ -51,7 +51,7 @@ class ResultsActionsProtocol(Protocol):
     def _replace_results_table(self, columns: list[str], rows: list[tuple[Any, ...]]) -> None:
         ...
 
-    def _replace_results_table_raw(self, columns: list[str], rows: list[tuple[Any, ...]]) -> None:
+    def _replace_results_table_raw(self, columns: list[str], rows: list[tuple[Any, ...]]) -> SqlitDataTable:
         ...
 
     def _restore_results_table(self) -> None:
@@ -67,6 +67,9 @@ class ResultsActionsProtocol(Protocol):
         ...
 
     def action_results_filter_accept(self) -> None:
+        ...
+
+    def action_results_filter_clear(self) -> None:
         ...
 
     def action_results_filter_next(self) -> None:

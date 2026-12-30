@@ -301,8 +301,10 @@ class SSMSTUI(
         # before the widget is mounted, so guard it.
         active_table_info: dict[str, Any] | None = None
         cursor_column_name: str | None = None
+        results_filtered = False
         try:
             rt, columns, _rows, stacked = self._get_active_results_context()
+            results_filtered = bool(rt and rt.unfiltered_rows)
             active_table_info = self._get_active_results_table_info(rt, stacked) if rt else None
             if rt and rt.row_count > 0:
                 col_index = rt.cursor_coordinate.column
@@ -349,7 +351,8 @@ class SSMSTUI(
             tree_node_connection_name=tree_node_connection_name,
             tree_node_connection_selected=tree_node_connection_selected,
             last_result_is_error=last_result_is_error,
-            has_results=has_results,
+            has_results=has_results or results_filtered,
+            results_filtered=results_filtered,
             stacked_result_count=stacked_result_count,
             count_buffer=self._count_buffer,
             cursor_column_is_foreign_key=cursor_column_is_foreign_key,

@@ -23,9 +23,9 @@ class QueryResultsMixin:
         """Update the results table with escaped data."""
         self._replace_results_table_with_data(columns, rows, escape=True)
 
-    def _replace_results_table_raw(self: QueryMixinHost, columns: list[str], rows: list[tuple]) -> None:
+    def _replace_results_table_raw(self: QueryMixinHost, columns: list[str], rows: list[tuple]) -> SqlitDataTable:
         """Update the results table with pre-formatted data (no escaping)."""
-        self._replace_results_table_with_data(columns, rows, escape=False)
+        return self._replace_results_table_with_data(columns, rows, escape=False)
 
     def _replace_results_table_with_data(
         self: QueryMixinHost,
@@ -33,8 +33,8 @@ class QueryResultsMixin:
         rows: list[tuple],
         *,
         escape: bool,
-    ) -> None:
-        """Replace the results table with new data."""
+    ) -> SqlitDataTable:
+        """Replace the results table with new data and return the new table."""
         self._cancel_results_render()
         container = self.results_area
         old_table = self.results_table
@@ -44,6 +44,7 @@ class QueryResultsMixin:
         old_table.remove()
         if was_focused:
             new_table.focus()
+        return new_table
 
     def _build_results_table(
         self: QueryMixinHost,

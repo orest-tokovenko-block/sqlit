@@ -257,7 +257,7 @@ class QueryActionsProtocol(Protocol):
         rows: list[tuple],
         *,
         escape: bool,
-    ) -> None:
+    ) -> SqlitDataTable:
         ...
 
     def _build_results_table(

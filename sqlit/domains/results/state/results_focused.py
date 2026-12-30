@@ -25,6 +25,7 @@ class ResultsFocusedState(State):
         self.allows("results_yank_leader_key", has_results, key="y", label="Copy", help="Copy menu (cell/row/all)")
         self.allows("clear_results", has_results, key="x", label="Clear", help="Clear results")
         self.allows("results_filter", has_results, key="slash", label="Filter", help="Filter rows")
+        self.allows("results_filter_clear", lambda app: app.results_filtered, label="Show all", help="Show all rows")
         self.allows("results_cursor_left", has_results)  # vim h
         self.allows("results_cursor_down", has_results)  # vim j
         self.allows("results_cursor_up", has_results)  # vim k
@@ -52,6 +53,15 @@ class ResultsFocusedState(State):
         seen: set[str] = set()
 
         is_error = app.last_result_is_error
+
+        if app.results_filtered:
+            left.append(
+                DisplayBinding(
+                    key=resolve_display_key("results_filter_clear") or "<esc>",
+                    label="Show all",
+                    action="results_filter_clear",
+                )
+            )
 
         if is_error:
             left.append(

@@ -32,6 +32,8 @@ class InputContext:
     tree_node_connection_selected: bool
     last_result_is_error: bool
     has_results: bool
+    # True when an accepted filter hides some rows of the active result.
+    results_filtered: bool = False
     stacked_result_count: int = 0
     count_buffer: str = ""
     # True when the column under the results-table cursor is an outgoing FK column
